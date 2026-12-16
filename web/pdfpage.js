@@ -31,12 +31,18 @@ function locate(page, text) {
   }
   return null;
 }
-function lines(range, at, items, vp) {
+const ruler = document.createElement("canvas").getContext("2d");
+/** How far along a piece of text a letter sits, from 0 to 1. Letters differ in width, so measure them. */
+function along(it, c, styles) {
+  const family = styles?.[it.fontName]?.fontFamily || "serif"; ruler.font = `40px ${family}`;
+  const all = ruler.measureText(it.str).width; return all ? ruler.measureText(it.str.slice(0, c)).width / all : 0;
+}
+function lines(range, at, items, vp, styles) {
   const rows = [];
   for (let k = range[0]; k < range[1];) {
     const i = at[k][0]; let e = k; while (e + 1 < range[1] && at[e + 1][0] === i) e++;
-    const it = items[i], len = it.str.length || 1, [, , , , x, y] = it.transform, h = it.height || Math.hypot(it.transform[2], it.transform[3]);
-    const a = x + it.width * at[k][1] / len, b = x + it.width * (at[e][1] + 1) / len;
+    const it = items[i], [, , , , x, y] = it.transform, h = it.height || Math.hypot(it.transform[2], it.transform[3]);
+    const a = x + it.width * along(it, at[k][1], styles), b = x + it.width * along(it, at[e][1] + 1, styles);
     const T = vp.transform, map = (px, py) => [T[0] * px + T[2] * py + T[4], T[1] * px + T[3] * py + T[5]];
     const [x1, y1] = map(a, y - h * .24), [x2, y2] = map(b, y + h * .86), r = { l: Math.min(x1, x2), r: Math.max(x1, x2), t: Math.min(y1, y2), b: Math.max(y1, y2) }, last = rows.at(-1);
     if (last && Math.abs(last.t - r.t) < (r.b - r.t) * .6) { last.l = Math.min(last.l, r.l); last.r = Math.max(last.r, r.r); last.b = Math.max(last.b, r.b); }
@@ -69,10 +75,10 @@ export async function drawPage(box, source, marks, passage) {
   const put = (cls, r) => { const d = document.createElement("i"); d.className = cls; Object.assign(d.style, { left: `${r.l / vp.width * 100}%`, top: `${r.t / vp.height * 100}%`, width: `${(r.r - r.l) / vp.width * 100}%`, height: `${(r.b - r.t) / vp.height * 100}%` }); sheet.append(d); return d; };
   if (passage) {
     const p = locate(s, passage);
-    if (p) { const rows = lines(p, at, items, vp), t = Math.min(...rows.map(r => r.t)), b = Math.max(...rows.map(r => r.b)), l = Math.min(...rows.map(r => r.l)); put("edge", { l: l - vp.width * .022, r: l - vp.width * .017, t, b }); }
+    if (p) { const rows = lines(p, at, items, vp, content.styles), t = Math.min(...rows.map(r => r.t)), b = Math.max(...rows.map(r => r.b)), l = Math.min(...rows.map(r => r.l)); put("edge", { l: l - vp.width * .022, r: l - vp.width * .017, t, b }); }
   }
   let n = 0, first = null;
-  for (const m of marks) { const p = locate(s, m); if (p) for (const r of lines(p, at, items, vp)) { const d = put("hl", { l: r.l - 2, r: r.r + 2, t: r.t, b: r.b }); d.style.animationDelay = `${120 + n++ * 130}ms`; first ??= r; } }
+  for (const m of marks) { const p = locate(s, m); if (p) for (const r of lines(p, at, items, vp, content.styles)) { const d = put("hl", { l: r.l - 2, r: r.r + 2, t: r.t, b: r.b }); d.style.animationDelay = `${120 + n++ * 130}ms`; first ??= r; } }
   canvas.setAttribute("aria-label", `Page ${source.label ?? source.page}. ${n ? "Highlighted: " + marks.join(" ") : ""}`.slice(0, 600));
   box.replaceChildren(crop);
   box.scrollTop = first ? Math.max(0, first.t - box.clientHeight * .3) : 0;
