@@ -52,7 +52,7 @@ def test_current_law_beats_the_outdated_guide():
 
 
 def test_answer_streams_with_sources(monkeypatch):
-    monkeypatch.setattr(llm, "stream", fake("The limit is **₹1,50,000** [1]."))
+    monkeypatch.setattr(llm, "stream", fake("The limit is **₹150,000** [P1]."))
     _, ev = ask(question="What is the limit for 80C now?")
     assert [e["t"] for e in ev][:2] == ["note", "sources"]
     assert "".join(e["v"] for e in ev if e["t"] == "text") == "The limit is **₹1,50,000** [1]."
@@ -138,7 +138,7 @@ def test_too_many_questions():
 
 
 def test_follow_up_questions_are_split_from_the_answer(monkeypatch):
-    monkeypatch.setattr(llm, "stream", fake("It is 182 days [1].\n>>> What about 60 days? | Who counts as a crew member?"))
+    monkeypatch.setattr(llm, "stream", fake("It is 182 days [P1].\n>>> What about 60 days? | Who counts as a crew member?"))
     _, ev = ask(question="How many days make me resident?")
     assert "".join(e["v"] for e in ev if e["t"] == "text") == "It is 182 days [1]."
     assert next(e for e in ev if e["t"] == "next")["items"] == ["What about 60 days?", "Who counts as a crew member?"]
@@ -166,9 +166,9 @@ def test_every_page_of_the_law_is_available():
 
 
 def test_odd_citation_marks_become_plain_ones(monkeypatch):
-    monkeypatch.setattr(llm, "stream", fake("It is **182 days**\u30101\u2020L2-L3\u3011. Also 60 days\u30102\u3011.\n>>> What is a tax year?"))
+    monkeypatch.setattr(llm, "stream", fake("It is **182 days**\u3010P1\u2020L2-L3\u3011. Also 60 days [P2, P3]. See (3) [P4].\n>>> What is a tax year?"))
     _, ev = ask(question="How many days make me resident in India?")
-    assert "".join(e["v"] for e in ev if e["t"] == "text") == "It is **182 days**[1]. Also 60 days[2]."
+    assert "".join(e["v"] for e in ev if e["t"] == "text") == "It is **182 days**[1]. Also 60 days [2][3]. See (3) [4]."
 
 
 def test_a_short_section_is_read_whole():
@@ -195,3 +195,9 @@ def test_waits_briefly_when_rate_limited(monkeypatch):
     async def run():
         return [v async for _, v in llm.stream([])]
     assert asyncio.run(run())[-1] == "Hello there [1]." and calls[0] == calls[1]
+
+
+def test_rupees_are_written_the_indian_way():
+    out = chat._Splitter(rupees=True)
+    text = "".join(out.feed(c) for c in "Up to ₹150,000, then ₹12000000 or ₹500 and ₹5,000 a month.") + out.finish()[0]
+    assert text == "Up to ₹1,50,000, then ₹1,20,00,000 or ₹500 and ₹5,000 a month."
