@@ -55,7 +55,7 @@ On Windows PowerShell, set the key with `$env:GROQ_API_KEY="your_key"`.
 ## Test it
 
 ```bash
-pytest tests/test_live.py              # 28 tests, no key needed
+pytest tests/test_live.py              # 29 tests, no key needed
 python scripts/eval_live_search.py     # search quality on 48 questions
 ```
 

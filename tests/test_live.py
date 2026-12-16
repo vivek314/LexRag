@@ -163,3 +163,9 @@ def test_reads_linked_pages_on_the_same_site_only(monkeypatch):
 def test_every_page_of_the_law_is_available():
     from pypdf import PdfReader
     assert sum(len(PdfReader(p).pages) for p in (ROOT / "web/law").glob("*.pdf")) == 686
+
+
+def test_odd_citation_marks_become_plain_ones(monkeypatch):
+    monkeypatch.setattr(llm, "stream", fake("It is **182 days**\u30101\u2020L2-L3\u3011. Also 60 days\u30102\u3011.\n>>> What is a tax year?"))
+    _, ev = ask(question="How many days make me resident in India?")
+    assert "".join(e["v"] for e in ev if e["t"] == "text") == "It is **182 days**[1]. Also 60 days[2]."
