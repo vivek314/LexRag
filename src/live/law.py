@@ -37,7 +37,7 @@ def is_stale(text: str) -> bool:
 SHORT = {"ppf": "provident fund", "epf": "provident fund", "premiums": "premia", "premium": "premia", "nps": "pension scheme",
          "hra": "house rent allowance", "ltcg": "long-term capital gains", "stcg": "short-term capital gains",
          "elss": "equity shares mutual fund", "fd": "fixed deposit", "tds": "deduction of tax at source",
-         "itr": "return of income", "complain": "complaint grievance", "complaints": "complaint grievance", "slabs": "rates of income-tax", "sip": "systematic investment plan"}
+         "itr": "return of income", "complain": "complaint grievance", "complaints": "complaint grievance", "slabs": "rates of income-tax", "sip": "systematic investment plan", "claim": "deduction"}
 
 
 def translate(question: str) -> tuple[str, list[dict]]:
@@ -55,6 +55,8 @@ def translate(question: str) -> tuple[str, list[dict]]:
         extra.append(f"section {new} {about}")
         return new
 
+    # "I don't get HRA" should not search for HRA
+    question = re.sub(r"\b(?:without|(?:do not|don['’]?t|did not|didn['’]?t) (?:get|have|receive|own)|not (?:getting|receiving)|no)\s+(?:any |an? )?\w+", " ", question, flags=re.I)
     q = _OLD.sub(swap, question)
     if _YEARS.search(q):
         notes.append({"old": "Previous year and assessment year", "new": "Tax year (Section 3)"})

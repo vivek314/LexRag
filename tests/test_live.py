@@ -42,8 +42,8 @@ def test_old_section_is_translated():
 
 
 def test_every_translation_points_at_a_real_section():
-    from src.live.engine import opening
-    assert all(f"Section {new}" in opening() for new, _ in OLD_TO_NEW.values())
+    from src.live.engine import section_parts
+    assert all(f"Section {new}" in section_parts() for new, _ in OLD_TO_NEW.values())
 
 
 def test_current_law_beats_the_outdated_guide():
@@ -169,3 +169,29 @@ def test_odd_citation_marks_become_plain_ones(monkeypatch):
     monkeypatch.setattr(llm, "stream", fake("It is **182 days**\u30101\u2020L2-L3\u3011. Also 60 days\u30102\u3011.\n>>> What is a tax year?"))
     _, ev = ask(question="How many days make me resident in India?")
     assert "".join(e["v"] for e in ev if e["t"] == "text") == "It is **182 days**[1]. Also 60 days[2]."
+
+
+def test_a_short_section_is_read_whole():
+    for q, ref in (("Can I claim rent if I don't get HRA?", "Section 134"), ("How much health insurance can I deduct for my parents?", "Section 126")):
+        found, _ = find_in_library(q)
+        text = " ".join(c["text"] for c in found if c["ref"] == ref)
+        assert found[0]["ref"] == ref and len(found) <= 8
+        assert ("25% of total income" in text) if ref == "Section 134" else ("₹50000 for ₹25000" in text)
+
+
+def test_waits_briefly_when_rate_limited(monkeypatch):
+    import httpx
+    calls = []
+
+    async def one(client, base, key, model, messages, n):
+        calls.append(model)
+        if len(calls) == 1:
+            raise httpx.HTTPStatusError("429", request=None, response=httpx.Response(429, headers={"retry-after": "0"}))
+        yield "model", model
+        yield "text", "Hello there [1]."
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.setattr(llm, "_one", one)
+
+    async def run():
+        return [v async for _, v in llm.stream([])]
+    assert asyncio.run(run())[-1] == "Hello there [1]." and calls[0] == calls[1]

@@ -14,6 +14,7 @@ from .search import Index
 
 KB = Path(__file__).resolve().parents[2] / "kb"
 TOP_K = 6
+MAX_PASSAGES = 8         # the most an answer is ever based on
 MAX_PER_REF = 2          # stop one long section from filling every slot
 STALE_WEIGHT = 0.45      # passages explaining the repealed law sink, but stay findable
 GUIDE_WEIGHT = 0.94      # on a near tie, the law beats the guide
@@ -28,11 +29,12 @@ def library() -> Index:
 
 
 @lru_cache(maxsize=1)
-def opening() -> dict[str, int]:
-    first: dict[str, int] = {}
+def section_parts() -> dict[str, list[int]]:
+    """Passage numbers of every section, in reading order."""
+    parts: dict[str, list[int]] = {}
     for i, c in enumerate(library().chunks):
-        first.setdefault(c["ref"], i)
-    return first
+        parts.setdefault(c["ref"], []).append(i)
+    return parts
 
 
 def _weight(c: dict) -> float:
@@ -80,20 +82,31 @@ def find_in_library(question: str, k: int = TOP_K):
         hits = [*first.values(), *(h for h in hits if h not in first.values())]
     picked = _pick(hits, ix.chunks, k)
 
-    # The opening lines of a section hold the rule itself; later parts are conditions.
-    # If a leading section turned up only through a later part, add its opening too.
+    # Rules come with limits and exceptions a few lines later, so give the AI the whole leading
+    # section when it is short, or the parts around the best match when it is long.
+    lead_ref = next((ix.chunks[i]["ref"] for i, _ in picked if ix.chunks[i]["doc"] == "act"), None)
+    if lead_ref and lead_ref != "Section 2" and ix.chunks[picked[0][0]]["doc"] == "act":
+        kids = section_parts()[lead_ref]
+        if len(kids) > 6:
+            best = next(i for i, _ in picked if ix.chunks[i]["ref"] == lead_ref)
+            kids = sorted({kids[0], *(j for j in (best - 1, best, best + 1, best + 2) if j in kids)})
+        q = embed([query])[0]
+        whole = [(j, float(ix.vec[j] @ q)) for j in kids]
+        picked = [*whole, *(p for p in picked if p[0] not in kids)][: max(MAX_PASSAGES - 1, len(whole))]
+    # The second section named in the results also gets its opening lines.
     ids = {i for i, _ in picked}
-    for ref in list(dict.fromkeys(ix.chunks[i]["ref"] for i, _ in picked if ix.chunks[i]["doc"] == "act"))[:2]:
-        o = opening()[ref]
-        if o not in ids and ref != "Section 2":
-            at = next(n for n, (i, _) in enumerate(picked) if ix.chunks[i]["ref"] == ref)
-            picked.insert(at, (o, float(ix.vec[o] @ embed([query])[0])))
-            ids.add(o)
+    second = next((n for n, (i, _) in enumerate(picked) if ix.chunks[i]["doc"] == "act" and ix.chunks[i]["ref"] not in (lead_ref, "Section 2")), None)
+    if second is not None:
+        parts = section_parts()[ix.chunks[picked[second][0]]["ref"]]
+        new = [j for j in (parts if len(parts) <= 3 else parts[:1]) if j not in ids]
+        q = embed([query])[0]
+        picked[second:second] = [(j, float(ix.vec[j] @ q)) for j in new]
+        ids.update(new)
     # The guide runs on from page to page, so bring the page after the best match.
     lead = picked[0][0] if picked else None
     if lead is not None and ix.chunks[lead]["doc"] == "sebi" and lead + 1 < len(ix.chunks) and lead + 1 not in ids:
         picked.insert(1, (lead + 1, float(ix.vec[lead + 1] @ embed([query])[0])))
-    picked = picked[: k + 1]   # one cross-reference may still join below
+    picked = picked[: MAX_PASSAGES - 1]   # one cross-reference may still join below
 
     # Passages of the same section read in order, opening first.
     by_ref: dict[str, list] = {}

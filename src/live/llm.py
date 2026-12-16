@@ -6,6 +6,7 @@ Set ONE of these (more is fine, they become backups):
   ANTHROPIC_API_KEY  optional ANTHROPIC_MODEL
 """
 from __future__ import annotations
+import asyncio
 import json
 import os
 import re
@@ -48,12 +49,19 @@ async def _discover(client, base, key):
     return sorted(ids, key=lambda i: not re.search(r"gpt-oss|llama|qwen|mini|haiku", i))[:2]
 
 
-async def stream(messages: list[dict], max_tokens: int = 1100):
+def _seconds(value) -> float:
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return 99.0
+
+
+async def stream(messages: list[dict], max_tokens: int = 1800):
     """Yields ("model", name) once, then ("text", piece) ..."""
     cands = _candidates()
     if not cands:
         raise Unavailable("no API key is set")
-    reasons, tried = [], set()
+    reasons, tried, waited = [], set(), set()
     async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=6)) as client:
         queue, discovered = list(cands), False
         while queue:
@@ -72,8 +80,15 @@ async def stream(messages: list[dict], max_tokens: int = 1100):
                     reasons.append(f"{model}: empty answer")
                 except httpx.HTTPStatusError as e:
                     code = e.response.status_code
+                    wait = _seconds(e.response.headers.get("retry-after"))
+                    if code == 429 and wait <= 9 and model not in waited:
+                        waited.add(model)          # a short wait beats a weaker model
+                        tried.discard(model)
+                        queue.insert(0, (base, key, model))
+                        await asyncio.sleep(wait + 0.3)
+                        continue
                     reasons.append(f"{model}: HTTP {code}")
-                    rest = {429: 25, 404: 3600, 400: 600}.get(code, 10)
+                    rest = {429: min(max(wait, 5), 60), 404: 3600, 400: 600}.get(code, 10)
                     _resting[(base, model)] = time.time() + rest
                 except httpx.HTTPError as e:
                     reasons.append(f"{model}: {type(e).__name__}")
@@ -89,7 +104,7 @@ async def stream(messages: list[dict], max_tokens: int = 1100):
 async def _one(client, base, key, model, messages, max_tokens):
     body = {"model": model, "messages": messages, "stream": True, "max_tokens": max_tokens, "temperature": 0.1}
     if "gpt-oss" in model:
-        body |= {"reasoning_effort": "low", "include_reasoning": False}
+        body |= {"reasoning_effort": "medium", "include_reasoning": False}
     if base == CLAUDE[0]:
         body.pop("temperature")
     async with client.stream("POST", f"{base}/chat/completions", json=body,
