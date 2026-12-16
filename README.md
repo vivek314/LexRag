@@ -1,166 +1,76 @@
-# LexRAG — Advanced Legal & Medical RAG Sandbox
+# LexRAG
 
-**LexRAG** is a Retrieval-Augmented Generation (RAG) system purpose-built for dense legal and medical document question-answering. Standard RAG pipelines struggle with multi-page legal opinions, complex circulars, and tax statutes because they are blind to page structures, split sentences mid-thought, and lose original citation anchors. 
+A document chatbot that shows the exact passage behind every answer, and says so when the answer isn't there.
 
-This repository contains both a complete offline re-indexing pipeline and a **visually stunning web sandbox** to upload PDFs, run comparative queries, and compare the advanced **LexRAG** pipeline against a **Standard Naive RAG** baseline side-by-side.
+**Live demo:** https://lexrag-eight.vercel.app
 
----
+Ask it about India's Income-tax Act, 2025, or add your own PDF, DOCX, TXT files or website.
 
-## 📖 Why LexRAG is Superior (ELI5)
+## What it does
 
-Imagine you are looking for an answer inside a giant stack of books. Here is why LexRAG wins every single time:
+- **Opens the real page.** Each fact links to the PDF page it came from, with the matching sentence highlighted on it.
+- **Refuses to guess.** If the documents don't hold the answer, it says so.
+- **Knows which law is current.** Ask about "80C" from the repealed 1961 Act and it answers from Section 123 of the 2025 Act.
+- **Reads your files and websites.** Up to 5 documents, asked together. Websites are read up to 8 linked pages deep, following `robots.txt`. Nothing is stored on the server.
+- **Shows its working.** "How it found this" lists every passage it read, with the score from each search.
+- **Suggests what to ask next**, from the same passages.
+- **Keeps working when a model is retired.** It moves to the next model or provider. If none respond, it still shows the best passages.
 
-1. **No Page-Boundary Blindness**  
-   * *The Problem*: Naive RAG slices the text at a fixed length, cutting sentences right in half across page folds. It is like tearing pages out of a book and gluing arbitrary halves together, losing the physical page numbers entirely (represented as page `-1`).
-   * *LexRAG Solution*: We use hierarchical page-aware chunking to respect physical pages, preserving page structures and retaining exact page numbers for high-fidelity citations.
+## How it works
 
-2. **Spanning Questions Resolution**  
-   * *The Problem*: If a legal rule starts on page 34 and concludes on page 35, naive search only returns one page, completely missing the other half of the rule.
-   * *LexRAG Solution*: When LexRAG finds a relevant page, it automatically gathers its next-door neighbors (±1 page) before searching for sub-chunks. This captures context that spans multiple pages seamlessly.
-
-3. **Hypothetical Document Embeddings (HyDE)**  
-   * *The Problem*: You might ask a question using common words ("what is the fine?"), but the document uses formal language ("monetary penalty accrued"). Naive vector search fails to match these terms.
-   * *LexRAG Solution*: LexRAG uses LLM-generated hypothetical answers to bridge vocabulary gaps. The vector search is performed on the *ideal answer* rather than your raw question, matching the document's formal terminology.
-
-4. **Deep CrossEncoder Re-Ranking**  
-   * *The Problem*: Embeddings are great for finding candidates quickly but lack the accuracy to score exact document relevance, leading to noisy contexts.
-   * *LexRAG Solution*: LexRAG uses a secondary precision pass with a CrossEncoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) to joint-score and select only the absolute best sub-chunks for the generator, keeping the prompt clean.
-
----
-
-## 🛠️ Architecture Flow
-
-```mermaid
-graph TD
-    A[User PDF Upload] -->|POST /api/ingest| B(Save to raw/)
-    B -->|process_pdf fitz| C(Strip header/footer & Save JSON)
-    C -->|build_indices| D{Rebuild Chunks}
-    D -->|Naive Chunker| E[Baseline Index]
-    D -->|Hierarchical Chunker| F[Page Index]
-    D -->|Hierarchical Chunker| G[Sub-Chunk Index]
-    
-    H[MD5 Text Embedding Cache] -.->|Bypasses OpenAI Fees for existing chunks| D
-    
-    I[User Query] -->|POST /api/query| J{Dual RAG Execution}
-    J -->|Standard Path| K[Baseline Bi-Encoder Search]
-    K -->|Generate| L[Naive Answer with page -1 citations]
-    
-    J -->|LexRAG Path| M[HyDE Generation]
-    M -->|Bi-Encoder Search| N[Search Page Index]
-    N -->|Dynamic Expansion| O[Expand Neighbor Pages ±1]
-    O -->|Filter| P[Get sub-chunks in pages]
-    P -->|CrossEncoder Rerank| Q[Select Top Chunks]
-    Q -->|Generate| R[Precise Answer with exact page citations]
+```
+question -> old terms updated -> keyword search + meaning search -> results merged
+         -> current law first -> best passages -> AI answers from those only -> streamed with sources
 ```
 
----
+| Part | File |
+|---|---|
+| API and page (FastAPI) | `api/index.py` |
+| Search: BM25 + vectors, merged by rank | `src/live/search.py`, `src/live/engine.py` |
+| Old law to new law | `src/live/law.py` |
+| PDF, DOCX, TXT and web page reading | `src/live/ingest.py`, `src/live/textsplit.py` |
+| Prompt, refusals, streaming | `src/live/chat.py` |
+| Groq, OpenAI and Claude, with fallback | `src/live/llm.py` |
+| Web page (HTML, CSS and JavaScript modules, no build step) | `web/` |
+| Page drawing and highlights, using [PDF.js](https://mozilla.github.io/pdf.js/) | `web/pdfpage.js`, `web/match.js` |
 
-## 🔒 Security & Environment Configuration
+Vectors come from small static word vectors that run inside the app, so search needs no vector database and no embedding API.
 
-> [!WARNING]
-> **Strict Key Security Policy:** Do not export API keys or environment secrets in production configurations.
-> All secrets in this project are loaded dynamically from a local `.env` file using `python-dotenv`. The `.env` file is explicitly listed in `.gitignore` and must never be committed to source control.
-
----
-
-## 🚀 Setup & Execution Guide
-
-### Prerequisites
-- An **OpenAI API Key** (for text embeddings and GPT-4o-mini generation).
-- For Docker execution: **Docker and Docker Compose** installed.
-- For local manual execution: **Python 3.12.x** installed.
-
----
-
-### Method A: Run via Docker Compose (Recommended)
-
-This project has been fully containerized into a multi-container microservice system using Nginx (frontend reverse proxy) and FastAPI (backend engine).
-
-1. **Configure your API Key**:
-   Create a `.env` file in the root of the project:
-   ```env
-   OPENAI_API_KEY=sk-proj-YOUR_ACTUAL_KEY_HERE...
-   ```
-
-2. **Spin up the containers**:
-   Run the following command in the root folder:
-   ```bash
-   docker-compose up --build -d
-   ```
-
-3. **Explore the Sandbox**:
-   Open your browser and go to **[http://localhost:8080](http://localhost:8080)**.
-   * *Nginx* is listening on port `8080` (routing static assets directly and forwarding `/api` calls).
-   * *FastAPI* is listening internally and mapped to port `8000`.
-   * *Data Persistence*: Your ingested PDFs, processed JSONs, FAISS indices, and embedding caches are stored inside the local `./data` folder on your host machine, meaning your indexing survives container restarts.
-
-4. **Shutdown**:
-   ```bash
-   docker-compose down
-   ```
-
----
-
-### Method B: Local Manual Running
-
-1. **Clone this repository and create a Python virtual environment**:
-   ```bash
-   # 1. Create and activate virtualenv
-   python -m venv venv
-
-   # Windows (Command Prompt):
-   venv\Scripts\activate.bat
-   # Windows (PowerShell):
-   venv\Scripts\activate.ps1
-   # Unix/macOS:
-   source venv/bin/activate
-
-   # 2. Install dependencies
-   pip install -r requirements.txt
-   ```
-
-2. **Configure your API Key**:
-   Create a `.env` file in the root of the project:
-   ```env
-   OPENAI_API_KEY=sk-proj-YOUR_ACTUAL_KEY_HERE...
-   ```
-
-3. **Run the Web Server**:
-   Start the FastAPI app using the startup helper script:
-   ```bash
-   python run_server.py
-   ```
-   Open your web browser and navigate to **[http://127.0.0.1:8000](http://127.0.0.1:8000)**.
-
----
-
-## 🧪 Interactive Playground Features
-
-1. **Ingestion Dashboard**: Drag and drop any legal or medical PDF into the upload zone. Watch the progression as it cleans headers/footers, slices hierarchical chunks, runs cached re-indexing in a fraction of a second, and immediately updates live stats (documents, pages, cache size).
-2. **Side-by-Side Comparison**: Submit a query or select a pre-populated sample query. Review both models side-by-side:
-   - **Baseline RAG**: Answers generated with blind fixed-size chunking. Check the citations to see page `🚨 Unknown Page (-1) - Boundary Blown!` markers.
-   - **LexRAG**: Answers generated with dynamic expansion and re-ranking. See the precise citation list with exact page numbers.
-3. **Winner Diagnostics**: An automated analyzer panel breaks down the exact reasons why LexRAG's mathematical approach succeeded for your specific question.
-4. **ELI5 Section**: An interactive educational guide detailing vector mismatch, spanning questions, and page boundaries to explain legal RAG to technical and non-technical stakeholders.
-
----
-
-## 🛠️ Offline Pipeline (Advanced)
-If you wish to run pipeline scripts directly in the terminal, you can utilize the CLI scripts:
+## Run it
 
 ```bash
-# 1. Download sample PDFs
-python src/data/downloader.py
-
-# 2. Process PDFs to JSON
-python src/data/processor.py
-
-# 3. Build FAISS Indices programmatically
-python src/data/indexing.py
-
-# 4. Run retrieval smoke tests
-python tests/test_retrieval.py
-
-# 5. Run generation smoke tests
-python tests/test_generation.py
+pip install -r requirements.txt
+export GROQ_API_KEY=your_key        # or OPENAI_API_KEY, or ANTHROPIC_API_KEY
+uvicorn api.index:app --port 8000   # open http://localhost:8000
 ```
+
+On Windows PowerShell, set the key with `$env:GROQ_API_KEY="your_key"`.
+
+## Deploy to Vercel
+
+1. Add one AI key under Project > Settings > Environment Variables.
+2. Run `vercel --prod`, or push if the project is linked to GitHub.
+3. Open `/api/health`. `ai_key_set` should be `true`.
+
+## Test it
+
+```bash
+pytest tests/test_live.py              # 28 tests, no key needed
+python scripts/eval_live_search.py     # search quality on 48 questions
+```
+
+| Way of searching | Found the sentence that answers the question | Put repealed law first |
+|---|---|---|
+| By meaning only | 28 of 48 | 2 of 8 traps |
+| By keywords only | 38 of 48 | 3 of 8 traps |
+| **LexRAG** | **44 of 48** | **0 of 8 traps** |
+
+We wrote the questions ourselves and tuned on most of them, so treat this as a health check, not a benchmark. It measures search, not the wording of answers.
+
+## Use your own documents
+
+Edit `scripts/build_live_kb.py` to read your files, then run it. It writes the knowledge base to `kb/`.
+
+The earlier FAISS and cross-encoder version, with its own evaluation, is described in [docs/LOCAL_PIPELINE.md](docs/LOCAL_PIPELINE.md).
+
+Answers explain the documents and aren't tax or legal advice.

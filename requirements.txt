@@ -1,6 +1,10 @@
-fastapi==0.111.0
-uvicorn==0.30.1
-openai==1.30.5
-weaviate-client==4.22.0
-python-multipart
-httpx<0.28.0
+# Live demo (api/index.py). Versions are pinned on purpose: tokenizers 1.x breaks the embedder.
+fastapi==0.168.1
+uvicorn==0.57.0
+httpx==0.28.1
+numpy==2.5.5
+tokenizers==0.23.3
+safetensors==0.8.0
+wordllama==0.4.0.post1
+pypdf==6.21.4
+python-multipart==0.0.34

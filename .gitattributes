@@ -1,0 +1,7 @@
+*.pdf binary
+*.gz binary
+*.f16 binary
+*.woff2 binary
+*.ttf binary
+*.pfb binary
+*.wasm binary

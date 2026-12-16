@@ -8,6 +8,8 @@ logs/
 configs/
 __pycache__/
 *.pdf
+!web/sample-handbook.pdf
+!web/law/*.pdf
 *.log
 *.faiss
 *.pkl

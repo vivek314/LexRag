@@ -3,7 +3,7 @@
     {
       "src": "api/index.py",
       "use": "@vercel/python",
-      "config": { "includeFiles": "web/**" }
+      "config": { "includeFiles": "{web,kb}/**", "maxDuration": 60 }
     }
   ],
   "routes": [
